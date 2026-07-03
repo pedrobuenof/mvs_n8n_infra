@@ -46,15 +46,23 @@ versão entre eles causa falhas silenciosas de execução (incidente de jul/2026
 ```dockerfile
 FROM n8nio/n8n:2.28.5
 
-USER root
-RUN cd /usr/local/lib/node_modules/n8n && npm install n8n-nodes-bitrix
 USER node
+RUN mkdir -p /home/node/.n8n/nodes && \
+    cd /home/node/.n8n/nodes && \
+    npm install n8n-nodes-bitrix
 ```
 
 - `FROM n8nio/n8n:2.28.5` — versão **explícita e pinada**. Nunca usar `latest`.
-- Bloco `USER root ... USER node` — a instalação de pacotes exige root; a
-  imagem volta ao usuário `node` (o usuário que roda o n8n) ao final.
+- A instalação acontece em `/home/node/.n8n/nodes` — o diretório onde o n8n
+  carrega community packages no boot. **NUNCA** instalar em
+  `/usr/local/lib/node_modules/n8n` (diretório da aplicação, gerenciado por
+  pnpm — `npm install` ali falha com `EUNSUPPORTEDPROTOCOL "catalog:"` e
+  arrisca corromper a instalação do n8n).
+- Roda como usuário `node` (dono de `/home/node`) — sem necessidade de root.
 - Community nodes instalados: `n8n-nodes-bitrix` (integração Bitrix24 — CRM).
+
+> ⚠️ Nunca anexar volume Railway em `/home/node/.n8n` nestes serviços: o
+> volume sombrearia os nodes embutidos na imagem e eles "sumiriam" no boot.
 
 ---
 
@@ -125,7 +133,8 @@ qualquer instalação manual em container é perdida no próximo restart
 2. Editar o `Dockerfile`, adicionando o pacote na mesma linha `RUN`:
 
    ```dockerfile
-   RUN cd /usr/local/lib/node_modules/n8n && \
+   RUN mkdir -p /home/node/.n8n/nodes && \
+       cd /home/node/.n8n/nodes && \
        npm install n8n-nodes-bitrix n8n-nodes-NOVO-PACOTE
    ```
 
@@ -163,6 +172,7 @@ Após qualquer rollback, rodar o checklist de validação do Runbook 1.
 | `Cannot read properties of undefined (reading 'execute')` | Node criado em versão de n8n mais nova que a do executor | Conferir tag do Dockerfile nos dois serviços; sincronizar |
 | `Detected multiple n8n versions in the cluster` | Primary e Worker em builds diferentes | Redeploy de ambos a partir do mesmo commit |
 | `packages are missing` no boot | Imagem sem os community nodes | Build não usou este repositório — conferir Source do serviço |
+| Build falha: `EUNSUPPORTEDPROTOCOL "catalog:"` | `npm install` rodando dentro do diretório da aplicação n8n (gerenciado por pnpm) | Instalar em `/home/node/.n8n/nodes`, nunca em `/usr/local/lib/node_modules/n8n` |
 | Execução trava sem erro visível | Job falhando na montagem do workflow (ver stack trace nos Deploy Logs do serviço, não na UI do n8n) | Logs do Primary E do Worker no momento do erro |
 
 **Regra de investigação:** log bruto primeiro (Railway → serviço → View Logs),
